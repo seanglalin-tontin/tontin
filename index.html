@@ -115,6 +115,38 @@
 </head>
 <body class="text-slate-800">
 
+  <!-- CLOUD ACCESS / AUTHENTICATION -->
+  <section id="cloudAccessPanel" class="no-print" style="position:relative;z-index:60;background:#0f172a;color:white;padding:14px 18px;font-family:Arial,sans-serif">
+    <div style="max-width:1200px;margin:auto;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <strong>☁️ Tontine Cloud</strong>
+      <span id="cloudStatus" style="font-size:13px;color:#cbd5e1">មិនទាន់ភ្ជាប់ Cloud</span>
+      <span id="cloudUser" style="font-size:12px;color:#a7f3d0"></span>
+      <span style="flex:1"></span>
+      <button id="cloudOpenLogin" type="button" style="background:#059669;color:white;padding:7px 12px;border-radius:7px">ចូលប្រើ / ចុះឈ្មោះ</button>
+      <button id="cloudSignOut" type="button" style="display:none;background:#475569;color:white;padding:7px 12px;border-radius:7px">ចាកចេញ</button>
+    </div>
+    <div id="cloudLoginBox" style="display:none;max-width:1200px;margin:12px auto 0;background:#1e293b;padding:14px;border-radius:10px">
+      <p style="font-weight:bold;margin-bottom:8px">កំណត់ការតភ្ជាប់ Supabase (ធ្វើតែម្តងលើ Browser នេះ)</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">
+        <input id="sbUrl" placeholder="Supabase Project URL" style="padding:9px;border-radius:6px;color:#111827">
+        <input id="sbKey" placeholder="Publishable / anon key" style="padding:9px;border-radius:6px;color:#111827">
+        <input id="sbEmail" type="email" placeholder="អ៊ីមែល" style="padding:9px;border-radius:6px;color:#111827">
+        <input id="sbPassword" type="password" placeholder="ពាក្យសម្ងាត់" style="padding:9px;border-radius:6px;color:#111827">
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button id="sbSaveConfig" type="button" style="background:#334155;padding:8px 12px;border-radius:6px">រក្សាទុកការតភ្ជាប់</button>
+        <button id="sbSignIn" type="button" style="background:#2563eb;padding:8px 12px;border-radius:6px">ចូលគណនី</button>
+        <button id="sbSignUp" type="button" style="background:#059669;padding:8px 12px;border-radius:6px">បង្កើតគណនី</button>
+        <button id="sbCreateWorkspace" type="button" style="background:#7c3aed;padding:8px 12px;border-radius:6px">បង្កើត Workspace ថ្មី</button>
+        <input id="sbInviteCode" placeholder="លេខកូដអញ្ជើញ" style="padding:8px;border-radius:6px;color:#111827;min-width:180px">
+        <button id="sbJoinWorkspace" type="button" style="background:#0e7490;padding:8px 12px;border-radius:6px">ចូល Workspace</button>
+        <button id="sbMakeInvite" type="button" style="background:#a16207;padding:8px 12px;border-radius:6px">បង្កើតលេខកូដអញ្ជើញសមាជិក</button>
+      </div>
+      <p id="cloudHelp" style="font-size:12px;color:#cbd5e1;margin-top:9px">ត្រូវដាក់ Project URL និង Publishable/anon key ពី Supabase។ កុំដាក់ service_role key ឬ Database password។</p>
+    </div>
+  </section>
+
+
   <!-- ===================================================================== -->
   <!-- FULL-SCREEN PIN LOCK OVERLAY                                          -->
   <!-- ===================================================================== -->
@@ -1166,7 +1198,8 @@
     </div>
   </div>
 
-  <script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
     // =========================================================================
     // CLIPBOARD COPY & TELEGRAM / MESSENGER MESSAGE GENERATORS
     // =========================================================================
@@ -1924,6 +1957,7 @@
     function persistGroups() {
       localStorage.setItem('tontine_groups_v2', JSON.stringify(groups));
       localStorage.setItem('tontine_active_group_v2', activeGroupId);
+      if (typeof queueCloudSave === 'function') queueCloudSave();
     }
 
     function saveData() {
@@ -3295,7 +3329,116 @@
         <table><thead><tr><th>ល.រ</th><th>ឈ្មោះអ្នកដេញបាន</th><th>ក្បាលលេងសរុប</th><th>ចំនួនដងដេញបាន</th><th>ប្រាក់ទទួលសរុប</th><th>ប្រាក់ត្រូវកាត់បង់មេ</th><th>ប្រាក់ទទួលសុទ្ធ</th></tr></thead>
         <tbody>${rows}</tbody><tfoot><tr><td colspan="4">សរុបរួម</td><td class="r">${money(total('gross'))}</td><td class="r">${money(total('deduction'))}</td><td class="r">${money(total('net'))}</td></tr></tfoot></table>
         <div class="sign">ហត្ថលេខាមេតុងទីន / អ្នកទូទាត់ប្រាក់<br><br><br>..................................................</div>
-        <script>window.onload=()=>window.print();<\\/script></body></html>`);
+        <script>window.onload=()=>window.print();<\\/script>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  let sb = null, cloudReady = false, cloudRole = null, saveTimer = null, loadingCloud = false, cloudRevision = 1;
+  const cfgKey = 'tontine_supabase_config_v1';
+  const workspaceKey = 'tontine_workspace_id_v1';
+  function status(msg, color){ $('cloudStatus').textContent=msg; $('cloudStatus').style.color=color||'#cbd5e1'; $('cloudHelp').textContent=msg; }
+  function getCfg(){ try{return JSON.parse(localStorage.getItem(cfgKey)||'{}')}catch(e){return {}} }
+  function initClient(){
+    const c=getCfg();
+    if(!c.url || !c.key || !window.supabase){ sb=null; return false; }
+    sb=window.supabase.createClient(c.url,c.key);
+    $('sbUrl').value=c.url; $('sbKey').value=c.key;
+    return true;
+  }
+  async function refreshSession(){
+    if(!sb) return;
+    const {data:{session},error}=await sb.auth.getSession();
+    if(error) throw error;
+    if(session){
+      $('cloudUser').textContent=session.user.email||'';
+      $('cloudSignOut').style.display='inline-block';
+      $('cloudOpenLogin').style.display='none';
+      await loadWorkspace();
+    } else {
+      cloudReady=false; $('cloudUser').textContent=''; $('cloudSignOut').style.display='none'; $('cloudOpenLogin').style.display='inline-block';
+      status('បានតភ្ជាប់ Supabase — សូមចូលគណនី');
+    }
+  }
+  async function loadWorkspace(){
+    status('កំពុងពិនិត្យ Workspace...');
+    const {data:wid,error}=await sb.rpc('tontine_my_workspace_id');
+    if(error) throw error;
+    if(!wid){ cloudReady=false; status('គណនីនេះមិនទាន់មាន Workspace — បង្កើតថ្មី ឬបញ្ចូលលេខកូដអញ្ជើញ'); return; }
+    localStorage.setItem(workspaceKey,wid);
+    const {data:member,error:me}=await sb.from('tontine_workspace_members').select('role').eq('workspace_id',wid).single();
+    if(me) throw me;
+    cloudRole=member.role;
+    const {data:row,error:readErr}=await sb.from('tontine_app_state').select('data,revision').eq('workspace_id',wid).maybeSingle();
+    if(readErr) throw readErr;
+    if(row && row.data && Array.isArray(row.data.groups) && row.data.groups.length>0){
+      cloudRevision=Number(row.revision||1);
+      loadingCloud=true;
+      groups=row.data.groups;
+      activeGroupId=row.data.activeGroupId || (groups[0]&&groups[0].id) || '';
+      localStorage.setItem('tontine_groups_v2',JSON.stringify(groups));
+      localStorage.setItem('tontine_active_group_v2',activeGroupId);
+      if(typeof updateUI==='function'){ syncGroupInputs(); updateUI(); }
+      loadingCloud=false;
+    } else if(cloudRole==='owner' || cloudRole==='admin'){
+      await writeCloudState();
+    }
+    cloudReady=true;
+    status('Cloud បានភ្ជាប់ • តួនាទី៖ '+cloudRole, '#86efac');
+  }
+  async function writeCloudState(){
+    if(!sb || !cloudReady && !cloudRole) return;
+    const wid=localStorage.getItem(workspaceKey);
+    if(!wid) return;
+    const {data:{user}}=await sb.auth.getUser();
+    const payload={data:{appName:'TontineManagementSystem',version:'cloud-1',activeGroupId,groups},updated_by:user.id,revision:cloudRevision+1,updated_at:new Date().toISOString()};
+    const {data:updated,error}=await sb.from('tontine_app_state').update(payload).eq('workspace_id',wid).eq('revision',cloudRevision).select('revision').maybeSingle();
+    if(error) throw error;
+    if(!updated) throw Error('ទិន្នន័យ Cloud ត្រូវបានកែប្រែពីអ្នកប្រើផ្សេង។ សូមផ្ទុកទំព័រឡើងវិញ មុនកែបន្ត ដើម្បីជៀសវាងការបាត់បង់ទិន្នន័យ។');
+    cloudRevision=Number(updated.revision);
+    status('បានរក្សាទុកទិន្នន័យលើ Cloud • '+new Date().toLocaleTimeString(), '#86efac');
+  }
+  window.queueCloudSave=function(){
+    if(loadingCloud || !cloudReady) return;
+    if(!['owner','admin','treasurer','editor'].includes(cloudRole)){
+      status('គណនីសមាជិកមានសិទ្ធិមើលតែប៉ុណ្ណោះ — មិនអាចរក្សាទុកការកែប្រែបាន','#fbbf24'); return;
+    }
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>writeCloudState().catch(e=>status('រក្សាទុក Cloud មិនបាន៖ '+e.message,'#fca5a5')),700);
+  };
+  $('cloudOpenLogin').onclick=()=>{$('cloudLoginBox').style.display=$('cloudLoginBox').style.display==='none'?'block':'none';};
+  $('sbSaveConfig').onclick=()=>{
+    const url=$('sbUrl').value.trim(),key=$('sbKey').value.trim();
+    if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||!key){status('សូមពិនិត្យ Project URL និង Publishable/anon key','#fca5a5');return;}
+    localStorage.setItem(cfgKey,JSON.stringify({url,key}));
+    if(initClient()) status('បានរក្សាទុកការតភ្ជាប់។ សូមចូលគណនី។','#86efac');
+  };
+  $('sbSignUp').onclick=async()=>{
+    try{if(!sb&&!initClient())throw Error('សូមរក្សាទុក Supabase URL និង key ជាមុន');const {data,error}=await sb.auth.signUp({email:$('sbEmail').value.trim(),password:$('sbPassword').value});if(error)throw error;status(data.session?'បង្កើតគណនីបានជោគជ័យ':'សូមពិនិត្យអ៊ីមែលដើម្បីបញ្ជាក់គណនី','#86efac');if(data.session)await refreshSession();}catch(e){status('បង្កើតគណនីមិនបាន៖ '+e.message,'#fca5a5');}
+  };
+  $('sbSignIn').onclick=async()=>{
+    try{if(!sb&&!initClient())throw Error('សូមរក្សាទុក Supabase URL និង key ជាមុន');const {error}=await sb.auth.signInWithPassword({email:$('sbEmail').value.trim(),password:$('sbPassword').value});if(error)throw error;await refreshSession();}catch(e){status('ចូលគណនីមិនបាន៖ '+e.message,'#fca5a5');}
+  };
+  $('sbCreateWorkspace').onclick=async()=>{
+    try{if(!sb)throw Error('សូមកំណត់ Supabase មុន');const {data,error}=await sb.rpc('tontine_create_workspace',{workspace_name:'TontineManagementSystem'});if(error)throw error;localStorage.setItem(workspaceKey,data);cloudRole='owner';cloudRevision=1;cloudReady=true;await writeCloudState();status('បានបង្កើត Workspace និងរក្សាទុកទិន្នន័យ Cloud','#86efac');}catch(e){status('បង្កើត Workspace មិនបាន៖ '+e.message,'#fca5a5');}
+  };
+  $('sbJoinWorkspace').onclick=async()=>{
+    try{const code=$('sbInviteCode').value.trim();if(!code)throw Error('សូមបញ្ចូលលេខកូដ');const {data,error}=await sb.rpc('tontine_join_workspace',{invite_code:code});if(error)throw error;localStorage.setItem(workspaceKey,data);await loadWorkspace();status('បានចូល Workspace ជោគជ័យ','#86efac');}catch(e){status('ចូល Workspace មិនបាន៖ '+e.message,'#fca5a5');}
+  };
+  $('sbMakeInvite').onclick=async()=>{
+    try{const {data,error}=await sb.rpc('tontine_create_invite');if(error)throw error;await navigator.clipboard.writeText(data);status('បានបង្កើតលេខកូដអញ្ជើញ និងចម្លងទៅ Clipboard៖ '+data,'#86efac');alert('លេខកូដអញ្ជើញ៖ '+data+'\nសូមផ្ញើទៅសមាជិកដែលអ្នកចង់អញ្ជើញ។');}catch(e){status('បង្កើតលេខកូដមិនបាន៖ '+e.message,'#fca5a5');}
+  };
+  $('cloudSignOut').onclick=async()=>{if(sb)await sb.auth.signOut();cloudReady=false;cloudRole=null;status('បានចាកចេញពី Cloud');$('cloudLoginBox').style.display='block';};
+  window.addEventListener('beforeunload',()=>{if(saveTimer)clearTimeout(saveTimer);});
+  if(initClient()){
+    sb.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){cloudReady=false;cloudRole=null;}});
+    refreshSession().catch(e=>status('Cloud error៖ '+e.message,'#fca5a5'));
+  } else {
+    status('មិនទាន់កំណត់ Supabase — ចុច “ចូលប្រើ / ចុះឈ្មោះ” ដើម្បីកំណត់');
+  }
+})();
+</script>
+
+</body></html>`);
       win.document.close();
     }
 
